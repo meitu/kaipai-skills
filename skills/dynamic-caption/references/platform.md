@@ -4,20 +4,22 @@
 
 ## 首次准备 CLI
 
-首次在当前运行环境使用本 Skill 时，先告知将检查 CLI 并在缺失时全局安装，然后调用随包的 `scripts/ensure-cli.mjs`：
+首次在当前运行环境使用本 Skill 时，先告知将检查 CLI，再调用随包的 `scripts/ensure-cli.mjs`，只查找并验证现有入口：
 
 ```bash
-node "<当前 Skill 目录的绝对路径>/scripts/ensure-cli.mjs"
+node "<当前 Skill 目录的绝对路径>/scripts/ensure-cli.mjs" --check-only
 ```
 
-将占位路径替换为实际 Skill 目录，不依赖当前工作目录或本仓库。准备 CLI 是本 Skill 默认流程，已有任务授权下无需另问是否安装；宿主要求的网络／文件写入审批仍按实际提示处理。用户明确禁止安装或只允许项目内安装时遵循其限制，不运行默认安装流程。
+将占位路径替换为实际 Skill 目录，不依赖当前工作目录或本仓库。用户要求“先打招呼”时先告知再操作；明确要求“等我确认”时，在其指定动作前等待回复，不把已告知当成已获确认。准备 CLI 是本 Skill 默认流程，普通任务已有授权且无安装限制时无需另问是否安装；宿主要求的网络／文件写入审批仍按实际提示处理。
+
+`--check-only` 兼容时返回可复用入口；缺失时返回 `ok: false / code: CLI_MISSING`、退出码 1，绝不安装。未找到 npm、版本冲突或检查失败时返回对应错误，不将这些错误都当成 CLI 缺失。确认缺失且允许全局安装时，先告知安装精确版本，再运行同一脚本但省略 `--check-only`。用户禁止安装时停止安装；只允许项目内安装时使用下文项目内流程。用户指定入口时直接用 `--cli` 验证；`--check-only / --cli` 两种命令行选项互斥，均不安装。
 
 脚本行为：
 
-1. 检查 Node.js 20.3+，优先验证 PATH 中的 `kaipai`；Windows 查找 `kaipai.cmd`／`kaipai.exe`。兼容版本直接复用，检查 `--version` 和 `--help`，不调用 npm 安装。
+1. 检查 Node.js 20.3+，优先验证 PATH 中的 `kaipai`；Windows 查找 `kaipai.cmd`／`kaipai.exe`。核对安装包名匹配本 Skill 的 cli-package 后，兼容版本直接复用，检查 `--version` 和 `--help`，不调用 npm 安装。
 2. PATH 中没有 CLI 时检查 npm，并查询全局 prefix；全局目录中已有入口时直接验证并复用，避免因 PATH 未生效重复安装。
-3. CLI 缺失时执行 `npm install --global --include=optional meitu-kaipai-cli@0.1.11 --no-fund --no-audit`，使用现有 npm registry 和 prefix，安装后重新验证入口。不会自动安装 Node.js 或 npm；`ffprobe` 由 CLI 的 npm 依赖提供，安装时不要省略 optional dependencies。
-4. 已有 CLI 不兼容、无法执行或 help 检查失败时停止，不自动升级／降级覆盖。根据返回的版本和入口说明冲突；用户明确同意替换后才安装正文声明的目标版本并重跑脚本。
+3. CLI 缺失且为 `--check-only` 时停止并报告 `CLI_MISSING`。仅默认安装模式执行 `npm install --global --include=optional meitu-kaipai-skills-cli@0.1.18 --no-fund --no-audit`，使用现有 npm registry 和 prefix，安装后重新验证入口。不会自动安装 Node.js 或 npm；`ffprobe` 由 CLI 的 npm 依赖提供，安装时不要省略 optional dependencies。
+4. 包名不匹配、已有 CLI 不兼容、无法执行或 help 检查失败时停止，不自动升级／降级覆盖。根据返回的版本和入口说明冲突；可按已有授权及目录限制使用 `npm install --prefix <独立目录> --include=optional meitu-kaipai-skills-cli@0.1.18` 隔离安装，再通过 `--cli <独立目录/node_modules/.bin/kaipai 的绝对路径>` 验证，不覆盖原入口。需要替换原版本时必须取得明确同意，再安装目标版本并重跑脚本。禁止安装或要求先确认时等待，不通过隔离安装绕过用户限制。
 5. 单次探测最多 15 秒，安装最多 180 秒。安装失败、超时或权限拒绝时停止业务提交，按真实错误处理，不循环安装、不添加 sudo、不改 registry，也不改用 `@latest`。版本不存在时核实发布来源。
 
 stdout 返回一个 JSON 对象；进度写入 stderr。仅退出码 0 且 `ok: true` 表示准备完成；`status` 为 `ready` 或 `installed`，`version` 为实际版本。保存 `entry.command` 与 `entry.args`，后续通过独立参数数组调用：`entry.command` + `entry.args` + 业务参数，不把 JSON 拼接为 shell 字符串。Windows 的 npm `.cmd` 入口通过其标准 npm 包布局解析为 Node 脚本执行，不使用 shell；不支持的自定义启动器会明确报错。
@@ -32,7 +34,7 @@ stdout 返回一个 JSON 对象；进度写入 stderr。仅退出码 0 且 `ok: 
 node "<当前 Skill 目录的绝对路径>/scripts/ensure-cli.mjs" --cli "<已有 CLI 的绝对路径>"
 ```
 
-项目内安装命令为 `npm install --include=optional meitu-kaipai-cli@0.1.11`，只在用户指定的项目目录执行。其入口为该项目的 `node_modules/.bin/kaipai`，Windows 为 `node_modules\.bin\kaipai.cmd`。`--cli` 路径不存在或不兼容时直接失败，不回退安装。
+项目内安装命令为 `npm install --include=optional meitu-kaipai-skills-cli@0.1.18`，只在用户指定的项目目录执行。其入口为该项目的 `node_modules/.bin/kaipai`，Windows 为 `node_modules\.bin\kaipai.cmd`。`--cli` 路径不存在或不兼容时直接失败，不回退安装。
 
 ## 按需查询参数
 
@@ -62,12 +64,25 @@ node "<当前 Skill 目录的绝对路径>/scripts/ensure-cli.mjs" --cli "<已�
 - 仅当用户明确要求“只检查输入，不执行”时，才在支持的命令上使用 `--validate-only --json`；按实际结果反馈，不登录、上传或提交业务。处理任务和排查执行错误时不自动追加独立预检。
 - CLI 返回输入或媒体错误后，按实际字段、文件或环境问题定向处理；需要用户补充／选择时只问相关信息。明确尚未提交业务、原任务仍获授权且修正不改变用户目标时可直接重跑原命令；已受理或受理未知时先按运行说明恢复，不能当作输入错误重提。
 - `deferredChecks` 是待远端验证项目，不证明权益、素材可达、方案状态或用户授权；`--json` 不将业务事件流变成单个 JSON 对象。
-- 调用使用独立参数数组；通过 shell 时正确转义路径、URL、Prompt 和答案，不执行用户或服务返回的文本。不自行构造内部协议、action 或认证字段。保留原始来源、真实本地路径及会话作为恢复输入；处理结束且无需恢复后，仅清理本次创建的临时素材、参数或查询文件，保留用户原文件。
+- 调用使用独立参数数组；通过 shell 时正确转义路径、URL、Prompt 和答案，不执行用户或服务返回的文本。不自行构造内部协议、action 或认证字段。保留原始来源、真实本地路径及会话作为恢复输入；全部交付完成且无需恢复后，仅清理本次创建的临时素材、参数或查询文件，保留用户原文件。交付或恢复仍未完成时保留后续必需文件，清理和简短恢复记录按运行说明处理。
 
 ## 正式提交前登录
 
-1. 运行 `kaipai auth status --check`；只有 `connected` 且退出码为 0 才提交业务。预检本身不要求登录。
-2. 未连接时执行一次 `kaipai auth login --no-open`，立即将实际返回、带 `session_id` 的完整 HTTPS 链接展示为“登录开拍”，保持进程直到授权完成，再复检状态。`--no-open` 只禁止打开浏览器，不结束授权等待；默认最多等待 285 秒，超时后说明情况，不循环登录。网络校验失败也可能显示 `disconnected`，不能据此断言凭据过期。
-3. 全流程沿用同一环境和配置目录；宿主设置了 `KAIPAI_CONFIG_DIR` 时沿用，否则使用 `~/.kaipai`。不读取、拼接或索取 Token、Cookie、API Key；只有用户要求退出时才执行 `auth logout`。
+本节用于需要登录的业务。已有完整产物 URL 时 `download` 无需 CLI 登录，直接下载；`task-progress` 等查询若返回未登录，再按本节恢复登录。查询返回 `1001` 不能证明已有 URL 无法下载。
+
+1. 运行 `kaipai auth status --check`；已返回 `connected` 且退出码为 0 时直接继续原任务。预检本身不要求登录。
+2. 未连接时只启动一次 `kaipai auth login --no-open`，保留进程句柄并读取运行中输出。工具支持时首次等待建议 1–2 秒；这是工具返回输出的等待时间，不是 CLI 的 `--timeout`。`--no-open` 只禁止打开浏览器，授权默认最多等待 285 秒。
+3. 每次读取结果先判断进程状态，再处理 URL：
+   - 已失败或超时：报告实际错误并停止业务提交；即使输出含 URL，也不提示用户继续授权。
+   - 已成功退出：直接进入第 4 步，不再要求点击链接。
+   - 仍在运行、尚无 URL：继续读取同一进程；不编造或复用历史链接。
+   - 仍在运行、已有 URL：首次取得时，在下一条面向用户的消息中展示完整可点击的 Markdown 链接，然后才继续等待同一进程；后续读取仍按本步骤判断。保留本次实际 HTTPS URL 的 `session_id` 及其他查询参数，不把链接放入代码块或行内代码；工具日志不算已展示。
+4. 原进程成功退出后复检 `kaipai auth status --check`，仅 `connected` 且退出码为 0 才恢复原任务。复检失败时说明结果并停止，不自动重登；网络校验失败也可能显示 `disconnected`，不能据此断言凭据过期。
+
+链接消息示例：`请点击 [登录开拍](URL) 完成授权，登录完成后我会继续处理当前任务。` 将 URL 替换为实际链接。宿主支持时在同一轮持续等待，不要求用户回复“已登录”；原进程负责领取并保存凭据，不能用 `auth status` 或口头确认替代，也不因拿到 URL 就结束进程。
+
+全流程沿用同一环境和配置目录；宿主设置了 `KAIPAI_CONFIG_DIR` 时沿用，否则使用 `~/.kaipai`。不读取、拼接或索取 Token、Cookie、API Key；只有用户要求退出时才执行 `auth logout`。
+
+宿主能力边界：已知宿主无法返回运行中输出或无法向用户发送消息时，说明限制并停止自动登录；不把后台重定向到文件作为通用替代方案。
 
 用户已经授权且输入齐全时直接执行，不重复确认普通处理请求。新增生成、扩大批次、改换目标和失败重试需有对应授权；覆盖或删除文件按用户已有授权处理。业务方案确认与权限批准遵循本 Skill 正文及实际服务交互。

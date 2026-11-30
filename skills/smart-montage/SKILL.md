@@ -1,14 +1,24 @@
 ---
-name: smart-montage
-description: 将图片、视频或混合素材智能剪辑成叙事流畅的成片。适用于旅行、探店、日常 Vlog、口播混剪和商品带货，支持纯图片创作。先分析并展示方案，确认后生成。
+name: "smart-montage"
+description: "将图片、视频或混合素材智能剪辑成叙事流畅的成片。适用于旅行、探店、日常 Vlog、口播混剪和商品带货，支持纯图片创作。先分析并展示方案，确认后生成。"
+metadata:
+  version: "1.0.0"
+  cli-host: "codex"
+  cli-package: "meitu-kaipai-skills-cli"
+  cli-bin: "kaipai"
+  cli-tested-version: "0.1.18"
+  cli-compatible-range: ">=0.1.11 <0.2.0"
+  cli-command-ids: "mixed-cut-analyze,mixed-cut-generate"
 ---
 # 视频混剪｜美图出品
 
 ## 能力与准备
 
-使用 `mixed-cut analyze / generate` 理解素材与创作目标，智能编排画面和叙事节奏，经方案确认后生成视频。依赖 `meitu-kaipai-cli`，已验证目标版本 `0.1.11`，兼容 `>=0.1.11 <0.2.0`。
+使用 `mixed-cut analyze / generate` 理解素材与创作目标，智能编排画面和叙事节奏，经方案确认后生成视频。依赖 `meitu-kaipai-skills-cli`，已验证目标版本 `0.1.18`，兼容 `>=0.1.11 <0.2.0`。
 
 首次执行先按[平台接入](references/platform.md)运行[CLI 准备脚本](scripts/ensure-cli.mjs)：缺失时默认全局安装，兼容时复用。目标、必要素材和授权齐全后沿用返回入口直接调用 CLI，不主动校验输入或运行独立预检；调用格式不明确时再按平台说明查询 help／contracts。修改口播方案时读取[生成答案](references/answer.md)。遇到 CLI 输入错误、输出解析、服务端问询或执行异常时读取[运行与恢复](references/runtime.md)。
+
+需要登录的业务按[登录流程](references/platform.md#正式提交前登录)先判断进程状态；仅在仍需授权时，先在对话中展示可点击链接，再等待原进程。
 
 - 每次分析支持 1–20 个图片、视频或混合素材（合计），多张图片可直接创作成片；具体媒体格式按 CLI 校验。服务端根据素材自动选择适合的分析分支。
 - 素材分支 `material_mixed_cut` 使用实际素材安排、脚本及配音信息；口播分支 `talking_mixed_cut` 以 ARoll 视频为主轴，可选 BRoll 图片／视频，保留原口播。ARoll 视频约束只适用于口播分支。
@@ -59,3 +69,8 @@ kaipai mixed-cut generate -r '<session_id>' --brief-id '<brief_id>'
 - 及时交付每个真实可用视频，保存完整 URL 和 `viva.short_id`，有实际 `room_url` 时附会话入口。仅在用户需要字幕时交给 `dynamic-caption`；若未安装对应 Skill，告知需使用同等字幕流程，不擅自追加处理。
 - 缺少或过期 URL 时先查询 Task／历史，不用媒体 ID 或封面替代视频。断线、超时或受理未知时只读恢复，不自动重新分析或生成；失败原因已修复且用户授权后才重试。
 - 字幕或下载失败不重做成功混剪，保留并交付成功部分。处理结束且无需恢复后清理本次临时素材或参数文件，保留用户原文件；具体恢复与保存见运行说明。
+- 用户对已交付结果明确表示满意或不满意时，按[结果反馈](references/runtime.md#结果反馈)提交一次赞或踩；不主动邀请评价，无法确定对应消息时先询问。
+
+## 美豆与会员
+
+真实响应明确表示权益不足，或用户主动要求购买美豆、开通会员时，执行 `kaipai purchase --open`，在对话中展示实际 `action_url` 的完整可点击链接；浏览器打开失败时展示该链接供手动打开，不反复打开，也不自行拼接网址。打开购买页不代表付款或到账；用户确认购买完成并授权重试后，才按[错误与重试](references/runtime.md#错误与重试)恢复明确失败的任务，不因登录或购买页打开自动重提。

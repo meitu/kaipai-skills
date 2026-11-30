@@ -1,6 +1,14 @@
 ---
-name: kaipai-image-repair
-description: 使用美图画质修复能力提升单张图片的清晰度与细节表现。用户要求模糊图片变清晰、老照片清晰度修复或低清图片增强时使用。
+name: "kaipai-image-repair"
+description: "使用美图画质修复能力提升单张图片的清晰度与细节表现。用户要求模糊图片变清晰、老照片清晰度修复或低清图片增强时使用。"
+metadata:
+  version: "1.0.0"
+  cli-host: "codex"
+  cli-package: "meitu-kaipai-skills-cli"
+  cli-bin: "kaipai"
+  cli-tested-version: "0.1.18"
+  cli-compatible-range: ">=0.1.11 <0.2.0"
+  cli-command-ids: "tool-image-repair"
 ---
 # 图片画质修复
 
@@ -8,9 +16,11 @@ description: 使用美图画质修复能力提升单张图片的清晰度与细�
 
 使用 `image-repair` 智能修复模糊与低清图片，增强画面清晰度和细节，输出修复后的图片。素材与画质提升目标明确时直接处理。
 
-通过当前 CLI 支持的参数调用服务端处理能力，具体参数查询 help 或 contracts。依赖 `meitu-kaipai-cli`，已验证目标版本 `0.1.11`，兼容 `>=0.1.11 <0.2.0`。
+通过当前 CLI 支持的参数调用服务端处理能力，具体参数查询 help 或 contracts。依赖 `meitu-kaipai-skills-cli`，已验证目标版本 `0.1.18`，兼容 `>=0.1.11 <0.2.0`。
 
 首次执行先按[平台接入](references/platform.md)运行[CLI 准备脚本](scripts/ensure-cli.mjs)：缺失时默认全局安装，兼容时复用。目标、必要素材和授权齐全后沿用返回入口直接调用 CLI，不主动校验输入或运行独立预检；调用格式不明确时再按平台说明查询 help／contracts。遇到 CLI 输入错误、输出解析、服务端问询或执行异常时读取[运行与恢复](references/runtime.md)。
+
+需要登录的业务按[登录流程](references/platform.md#正式提交前登录)先判断进程状态；仅在仍需授权时，先在对话中展示可点击链接，再等待原进程。
 
 ## 收集输入
 
@@ -35,3 +45,8 @@ CLI 校验文件后，通过内置美图上传链路取得自有 CDN URL，再�
 - `TASK_STATE_COMPLETED` 且取得本次可用产物 URL 才交付处理结果。HTTP 200、流结束、退出码 0 或 `end.reason=result` 都不单独证明完成，未知任务状态不能视为成功。
 - 使用宿主可用的原生预览／附件或完整可点击 URL，保留查询参数，逐项交付所有可用 Part；部分成功先交付成功部分。有实际 `room_url` 时附开拍会话入口，不根据 ID 拼链接。
 - 断线、超时或受理未知时先查询原会话和任务，不自动重复提交。失败原因已修复且用户授权重试后才发起新尝试；输出产物下载失败只恢复下载。具体问询、恢复及本地保存步骤见运行说明。
+- 用户对已交付结果明确表示满意或不满意时，按[结果反馈](references/runtime.md#结果反馈)提交一次赞或踩；不主动邀请评价，无法确定对应消息时先询问。
+
+## 美豆与会员
+
+真实响应明确表示权益不足，或用户主动要求购买美豆、开通会员时，执行 `kaipai purchase --open`，在对话中展示实际 `action_url` 的完整可点击链接；浏览器打开失败时展示该链接供手动打开，不反复打开，也不自行拼接网址。打开购买页不代表付款或到账；用户确认购买完成并授权重试后，才按[错误与重试](references/runtime.md#错误与重试)恢复明确失败的任务，不因登录或购买页打开自动重提。

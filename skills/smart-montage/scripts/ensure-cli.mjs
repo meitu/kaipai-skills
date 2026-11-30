@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Keep these values aligned with every consuming Skill's cli metadata.
 export const cliDependency = Object.freeze({
-  package: "meitu-kaipai-cli",
+  package: "meitu-kaipai-skills-cli",
   bin: "kaipai",
-  testedVersion: "0.1.11",
+  testedVersion: "0.1.18",
   compatibleRange: ">=0.1.11 <0.2.0",
 });
 
@@ -44,7 +44,7 @@ export function commandEntry(executable, kind, platform = process.platform) {
   }
   // Invoke npm's Node entry directly: .cmd needs a shell, which is unnecessary here.
   const directory = path.dirname(realpathSync(executable));
-  const relative = kind === "npm" ? "npm/bin/npm-cli.js" : "meitu-kaipai-cli/bin/kaipai.js";
+  const relative = kind === "npm" ? "npm/bin/npm-cli.js" : `${cliDependency.package}/bin/${cliDependency.bin}.js`;
   const candidates = [path.join(directory, "node_modules", relative)];
   if (path.basename(directory) === ".bin") candidates.push(path.join(directory, "..", relative));
   const script = candidates.find((candidate) => existsSync(candidate));
@@ -71,6 +71,14 @@ export function ensureCli({
   const details = (result) => String(result.error?.message || result.stderr || result.stdout || `退出码 ${result.status}`).trim();
   const inspect = (executable, status) => {
     const entry = commandEntry(executable, "kaipai", platform);
+    const file = realpathSync(entry.args[0] ?? entry.command);
+    let packageName;
+    try {
+      packageName = JSON.parse(readFileSync(path.resolve(path.dirname(file), "../package.json"), "utf8")).name;
+    } catch { /* A standalone or legacy entry cannot prove its target package. */ }
+    if (packageName !== cliDependency.package) {
+      fail("CLI_TARGET_MISMATCH", `现有入口不属于 ${cliDependency.package}：${executable}。请在独立目录安装该包，再通过 --cli 指定入口；不会覆盖其他宿主的 CLI。`);
+    }
     const result = invoke(entry, ["--version"]);
     if (!succeeded(result)) fail("CLI_UNUSABLE", `CLI 无法运行：${executable}；${details(result)}`);
     const version = result.stdout.trim();

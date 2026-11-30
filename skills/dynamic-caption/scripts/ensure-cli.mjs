@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Keep these values aligned with every consuming Skill's cli metadata.
 export const cliDependency = Object.freeze({
-  package: "meitu-kaipai-cli",
+  package: "meitu-kaipai-skills-cli",
   bin: "kaipai",
-  testedVersion: "0.1.11",
+  testedVersion: "0.1.18",
   compatibleRange: ">=0.1.11 <0.2.0",
 });
 
@@ -44,7 +44,7 @@ export function commandEntry(executable, kind, platform = process.platform) {
   }
   // Invoke npm's Node entry directly: .cmd needs a shell, which is unnecessary here.
   const directory = path.dirname(realpathSync(executable));
-  const relative = kind === "npm" ? "npm/bin/npm-cli.js" : "meitu-kaipai-cli/bin/kaipai.js";
+  const relative = kind === "npm" ? "npm/bin/npm-cli.js" : `${cliDependency.package}/bin/${cliDependency.bin}.js`;
   const candidates = [path.join(directory, "node_modules", relative)];
   if (path.basename(directory) === ".bin") candidates.push(path.join(directory, "..", relative));
   const script = candidates.find((candidate) => existsSync(candidate));
@@ -54,6 +54,7 @@ export function commandEntry(executable, kind, platform = process.platform) {
 
 export function ensureCli({
   cliPath,
+  checkOnly = false,
   env = process.env,
   platform = process.platform,
   nodeVersion = process.versions.node,
@@ -71,6 +72,14 @@ export function ensureCli({
   const details = (result) => String(result.error?.message || result.stderr || result.stdout || `退出码 ${result.status}`).trim();
   const inspect = (executable, status) => {
     const entry = commandEntry(executable, "kaipai", platform);
+    const file = realpathSync(entry.args[0] ?? entry.command);
+    let packageName;
+    try {
+      packageName = JSON.parse(readFileSync(path.resolve(path.dirname(file), "../package.json"), "utf8")).name;
+    } catch { /* A standalone or legacy entry cannot prove its target package. */ }
+    if (packageName !== cliDependency.package) {
+      fail("CLI_TARGET_MISMATCH", `现有入口不属于 ${cliDependency.package}：${executable}。请在独立目录安装该包，再通过 --cli 指定入口；不会覆盖其他宿主的 CLI。`);
+    }
     const result = invoke(entry, ["--version"]);
     if (!succeeded(result)) fail("CLI_UNUSABLE", `CLI 无法运行：${executable}；${details(result)}`);
     const version = result.stdout.trim();
@@ -102,6 +111,8 @@ export function ensureCli({
   // A previous install may be usable even when the global bin directory is not on PATH.
   if (existsSync(globalCli)) return inspect(globalCli, "ready");
 
+  if (checkOnly) fail("CLI_MISSING", "未找到 CLI；--check-only 仅检查，不安装。请按已有授权及用户限制确定安装方案后再运行准备脚本。");
+
   const packageSpec = `${cliDependency.package}@${cliDependency.testedVersion}`;
   log(`未找到 CLI，正在全局安装 ${packageSpec}（使用当前 npm registry 和 prefix）。`);
   const installed = invoke(npm, ["install", "--global", "--include=optional", packageSpec, "--no-fund", "--no-audit"], 180000);
@@ -119,10 +130,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   try {
     const args = process.argv.slice(2);
     if (args.length === 1 && args[0] === "--help") {
-      console.log("用法：node ensure-cli.mjs [--cli <已有 CLI 的绝对路径>]\n默认检查并在缺失时全局安装 CLI；--cli 只验证指定入口，不安装。成功输出 JSON entry，后续通过参数数组调用。");
+      console.log("用法：node ensure-cli.mjs [--check-only | --cli <已有 CLI 的绝对路径>]\n--check-only 自动查找并验证已有入口，不安装；默认检查并在缺失时全局安装 CLI；--cli 只验证指定入口，不安装。两种选项互斥。成功输出 JSON entry，后续通过参数数组调用。");
     } else {
-      if (args.length && !(args.length === 2 && args[0] === "--cli")) fail("ARGUMENTS", "只接受 --help 或 --cli <已有 CLI 的绝对路径>。");
-      console.log(JSON.stringify(ensureCli({ cliPath: args[1] })));
+      const checkOnly = args.length === 1 && args[0] === "--check-only";
+      if (args.length && !checkOnly && !(args.length === 2 && args[0] === "--cli")) fail("ARGUMENTS", "只接受 --help、--check-only 或 --cli <已有 CLI 的绝对路径>，不能混用。");
+      console.log(JSON.stringify(ensureCli({ cliPath: args[1], checkOnly })));
     }
   } catch (error) {
     console.log(JSON.stringify({ ok: false, code: error.code ?? "BOOTSTRAP_FAILED", message: error.message }));
